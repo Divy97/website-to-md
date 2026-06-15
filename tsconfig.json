@@ -1,0 +1,3 @@
+{
+  "extends": "@website-to-md/config/tsconfig.base.json"
+}

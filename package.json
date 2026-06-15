@@ -1,0 +1,26 @@
+{
+  "name": "website-to-md",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "check-types": "turbo check-types",
+    "check": "biome check --write ."
+  },
+  "dependencies": {
+    "dotenv": "^17.2.2",
+    "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.4.16",
+    "@website-to-md/config": "workspace:*",
+    "turbo": "^2.9.16",
+    "typescript": "^6"
+  },
+  "packageManager": "pnpm@10.24.0"
+}
