@@ -7,7 +7,7 @@ export default defineConfig({
 		name: "website-to-md",
 		description:
 			"Capture the current page as agent-ready Markdown into your repo.",
-		permissions: ["activeTab"],
+		permissions: ["activeTab", "storage", "alarms"],
 		host_permissions: ["<all_urls>"],
 		commands: {
 			_execute_action: {
