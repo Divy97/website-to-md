@@ -1,0 +1,24 @@
+{
+	"name": "@website-to-md/capture",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"check-types": "tsc --noEmit",
+		"test": "vitest run"
+	},
+	"devDependencies": {
+		"@types/turndown": "^5.0.6",
+		"@website-to-md/config": "workspace:*",
+		"typescript": "^6.0.3",
+		"vitest": "^4.1.9"
+	},
+	"dependencies": {
+		"@mozilla/readability": "^0.6.0",
+		"turndown": "^7.2.4",
+		"turndown-plugin-gfm": "^1.0.2"
+	}
+}
