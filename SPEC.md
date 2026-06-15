@@ -27,6 +27,17 @@ of your browser.
 Manual-first means the transport choice (A/B) is **not** on the critical path yet — the shared
 capture engine is identical either way, so it's being built first.
 
+## Status (2026-06-16)
+
+- ✅ **Milestone 1 — capture engine** (`packages/capture`): Readability + Turndown(+GFM), OpenAPI
+  spec-grab (Stoplight adapter), YAML frontmatter. Merged.
+- ✅ **Milestone 2 — manual mode** (`apps/extension`): keystroke / popup → `.agent/refs/<slug>.md`
+  via the File System Access API. Merged.
+- ✅ **Milestone 3 — agent-pull bridge** (`apps/mcp`): one MCP tool, `capture_page(url)`, over a
+  **localhost, token-gated** WebSocket to the extension (Transport Option A). Background opens the
+  URL in the user's session, captures, returns Markdown. End-to-end round-trip verified headless;
+  in-browser run pending an unpacked load.
+
 ## Scope
 
 ### In v1
@@ -75,9 +86,14 @@ apps/
       content.ts            # runs capture engine in the page (real session)
       popup/                # React: pick repo folder, last-capture status
     wxt.config.ts
-  mcp/                      # NEW (milestone 2): capture_page server + WS bridge
+  mcp/                      # capture_page MCP server + localhost WS bridge (built)
+    src/
+      index.ts              # MCP server (stdio): registers capture_page
+      bridge.ts             # WS server, token auth, request/response correlation
+      config.ts             # port + token (env / ~/.website-to-md/bridge.json)
+      protocol.ts           # wire message types
 packages/
-  capture/                  # NEW (milestone 1): shared capture engine  ← building now
+  capture/                  # shared capture engine (built)
     src/
       index.ts              # public API
       capture.ts            # orchestration
