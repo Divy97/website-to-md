@@ -15,14 +15,25 @@ This tool packages that capability into a **scoped, safe** form: capture a page 
 browser session and hand clean Markdown to the agent — without giving the agent broad control
 of your browser.
 
+## Decisions (locked 2026-06-15)
+
+| # | Decision | Choice |
+|---|----------|--------|
+| 1 | MCP ↔ browser transport | **Option A** — extension + local WS bridge (target; uses your everyday logged-in browser). Option B (CDP) is fallback only. |
+| 2 | Default capture folder | **`./.agent/refs/`** |
+| 3 | Filename scheme | **`<slug>.md`** — overwrite on re-capture (always-latest, self-deduping); timestamp lives in frontmatter. |
+| 4 | Sequencing | **Manual mode first**, MCP agent-pull bridge second. |
+
+Manual-first means the transport choice (A/B) is **not** on the critical path yet — the shared
+capture engine is identical either way, so it's being built first.
+
 ## Scope
 
 ### In v1
 
-1. **Manual mode** — keystroke captures the active tab → clean `.md` written straight into a
-   repo folder the agent watches.
+1. **Manual mode** — keystroke captures the active tab → clean `.md` written into `./.agent/refs/`.
 2. **Agent-pull mode** — a local MCP server exposes **one verb**, `capture_page(url)`, that
-   Claude Code/Codex can call. It returns clean Markdown from a page rendered in your session.
+   Claude Code/Codex can call. Returns clean Markdown from a page rendered in your session.
 3. **Smart extraction** — when the page is API docs with a fetchable source spec
    (Stoplight/Redoc/Swagger → OpenAPI JSON), grab the spec instead of scraping prose. Fall
    back to Readability + Turndown for everything else.
@@ -40,64 +51,59 @@ of your browser.
 
 ## Architecture
 
-One **capture engine** (extraction + conversion), reused by both modes.
+One **capture engine** (`packages/capture`), reused by both modes.
 
 ```
                     ┌─────────────────────────────┐
-   keystroke ─────▶ │  Extension (WXT, Chromium)  │ ──▶ .md into repo folder
-                    │  - capture engine           │     (File System Access API)
-   MCP capture ───▶ │  - Readability + Turndown   │
-        ▲           │  - spec-grab rule           │ ──▶ clean markdown back to bridge
+   keystroke ─────▶ │  apps/extension (WXT/React) │ ──▶ .md into ./.agent/refs/
+                    │   imports packages/capture  │     (File System Access API)
+   MCP capture ───▶ │   - Readability + Turndown  │
+        ▲           │   - spec-grab adapters      │ ──▶ clean markdown back to bridge
         │           └─────────────┬───────────────┘
-        │                         │ ws://localhost:PORT
-   Claude Code ◀── MCP server ◀───┘
-   (capture_page)   (local, stdio to agent / WS to extension)
+        │                         │ ws://localhost:PORT  (Option A)
+   Claude Code ◀── apps/mcp ◀─────┘
+   (capture_page)   (stdio to agent / WS to extension)
 ```
 
-### The one decision that needs your call: MCP ↔ browser transport
-
-- **Option A (recommended): extension + local WebSocket bridge.** The extension runs in your
-  everyday browser (real session, all logins). The MCP server hosts `ws://localhost:PORT`; the
-  extension connects as a client. `capture_page` → MCP → extension captures in your live
-  session → returns md. **One capture engine, one codebase, no debug-port dance.** This is the
-  product thesis. Cost: building the WS bridge + reconnect logic.
-- **Option B (fallback): MCP drives its own CDP browser.** Scoped version of what we tested
-  today. Lower effort for agent-pull, but it's a separate debug-profile browser (re-login
-  needed) and shares only the conversion lib with the manual extension. Pick this only if the
-  bridge proves too fiddly.
-
-> Defaulting to **Option A** unless you say otherwise.
-
-## Tech stack
-
-- **WXT** — entrypoints, MV3, per-browser build. Handles manifest + `browser.*` polyfill.
-- **@mozilla/readability** — main-content extraction.
-- **Turndown** + **turndown-plugin-gfm** — HTML→Markdown with tables + fenced code.
-- **MCP server** — TypeScript, stdio transport to the agent, `ws` for the extension bridge.
-
-## Components (WXT layout)
+## Monorepo layout (scaffolded via better-t-stack — turborepo + pnpm + biome)
 
 ```
-entrypoints/
-  background.ts        # keyboard command, orchestrates capture
-  content.ts           # runs capture engine in the page (real DOM, real session)
-  popup/               # minimal UI: pick repo folder, last-capture status
-lib/
-  capture.ts           # CORE: extraction + conversion pipeline
-  spec-grab.ts         # detect Stoplight/OpenAPI; fetch source spec
-  frontmatter.ts       # YAML provenance block
-  fs.ts                # File System Access API: persist dir handle, write .md
-mcp/
-  server.ts            # MCP server: capture_page tool + WS bridge to extension
+apps/
+  extension/                WXT + React 19 (Chromium-first)
+    entrypoints/
+      background.ts         # keyboard command, orchestrates capture
+      content.ts            # runs capture engine in the page (real session)
+      popup/                # React: pick repo folder, last-capture status
+    wxt.config.ts
+  mcp/                      # NEW (milestone 2): capture_page server + WS bridge
+packages/
+  capture/                  # NEW (milestone 1): shared capture engine  ← building now
+    src/
+      index.ts              # public API
+      capture.ts            # orchestration
+      readability.ts        # Readability extract + Turndown(+GFM) convert
+      spec-grab.ts          # SpecAdapter interface + registry + fallback
+      adapters/stoplight.ts # Stoplight → OpenAPI node fetch
+      openapi.ts            # OpenAPI operation fragment → markdown
+      frontmatter.ts        # YAML provenance + slugify
+      types.ts
+  config/                   # shared tsconfig base (from scaffold)
 ```
 
-## Capture pipeline (`lib/capture.ts`)
+> Note: BTS's `mcp` addon was dropped — it only wires existing third-party MCP servers into an
+> agent config; it does not scaffold a custom server. `apps/mcp` is hand-built.
 
-1. If `spec-grab` detects an API-doc source (e.g. Stoplight node endpoint), fetch it
-   same-origin (authenticated) and format the OpenAPI fragment → return. **Else:**
+## Capture pipeline (`packages/capture`)
+
+1. Run registered **spec adapters** against `{location, document}`. If one matches (e.g.
+   Stoplight), fetch the source spec **same-origin** (authenticated) and format via
+   `openapi.ts`. **Else:**
 2. Clone `document`, run Readability → main content HTML.
 3. Turndown (+ GFM) → Markdown. Preserve code-language hints; keep tables.
-4. Prepend frontmatter. Return `{ markdown, title, url }`.
+4. Prepend frontmatter. Return `{ markdown, title, url, source }`.
+
+Engine takes an injectable context (`document`, `location`, `fetch`, `now`) so pure logic is
+unit-testable without a real browser.
 
 ## Output format
 
@@ -111,15 +117,4 @@ captured_at: 2026-06-15T00:00:00Z
 # Create Customer Credit Memo Refund
 
 ...
-```
-
-## Open questions for divy (answer before coding)
-
-1. **Transport:** confirm Option A (extension + WS bridge), or Option B?
-2. **Repo folder convention:** default capture target — `./.agent/refs/`? `./context/`? something else?
-3. **Filename scheme:** `<slug>.md`, or `<date>-<slug>.md`?
-4. **Agent-pull priority:** ship manual mode first and add the MCP bridge after, or build both together?
-
-```
-
 ```
